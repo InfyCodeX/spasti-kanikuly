@@ -16,7 +16,7 @@ window.QUIZ_MEDIA = {
       "title": "Мандарины",
       "scene": "Старт и ввод команд",
       "file": "assets/audio/music/03_lobby.mp3",
-      "durationSec": 24.0,
+      "durationSec": 24,
       "loop": true,
       "suggestedVolume": 0.55
     },
@@ -26,7 +26,7 @@ window.QUIZ_MEDIA = {
       "title": "Ледяной бит",
       "scene": "Появление Королевы и заморозка",
       "file": "assets/audio/music/06_freeze.mp3",
-      "durationSec": 12.0,
+      "durationSec": 12,
       "loop": false,
       "suggestedVolume": 0.3
     },
@@ -46,7 +46,7 @@ window.QUIZ_MEDIA = {
       "title": "Ледяная улика",
       "scene": "Раунд 3 · Смотри в оба",
       "file": "assets/audio/music/11_round3.mp3",
-      "durationSec": 20.0,
+      "durationSec": 20,
       "loop": true,
       "suggestedVolume": 0.55
     },
@@ -56,7 +56,7 @@ window.QUIZ_MEDIA = {
       "title": "Санки без тормозов",
       "scene": "Раунд 4 · Крокодил, один показ",
       "file": "assets/audio/music/15_round4.mp3",
-      "durationSec": 60.0,
+      "durationSec": 60,
       "loop": false,
       "suggestedVolume": 0.55
     },
@@ -66,7 +66,7 @@ window.QUIZ_MEDIA = {
       "title": "Королева не при делах",
       "scene": "Разморозка календаря",
       "file": "assets/audio/music/17_thaw.mp3",
-      "durationSec": 12.0,
+      "durationSec": 12,
       "loop": false,
       "suggestedVolume": 0.55
     },
@@ -76,21 +76,18 @@ window.QUIZ_MEDIA = {
       "title": "Дискотека на пьедестале",
       "scene": "Награждение и пьедестал",
       "file": "assets/audio/music/20_podium.mp3",
-      "durationSec": 15.0,
+      "durationSec": 15,
       "loop": false,
       "suggestedVolume": 0.55
     }
   ],
   "round2": {
     "title": "Где-то я это слышал",
-    "plays": 2,
-    "pauseBetweenMs": 3000,
-    "answerSeconds": 25,
     "items": [
       {
         "number": 1,
         "file": "assets/audio/round2/q01.mp3",
-        "durationSec": 6.0,
+        "durationSec": 6,
         "prompt": "Какая игра зашифрована в этих звуках?",
         "answer": "Minecraft",
         "note": "Нужно название игры, а не перечисление звуков."
@@ -98,7 +95,7 @@ window.QUIZ_MEDIA = {
       {
         "number": 2,
         "file": "assets/audio/round2/q02.mp3",
-        "durationSec": 6.0,
+        "durationSec": 6,
         "prompt": "Какая игра зашифрована в этих звуках?",
         "answer": "Brawl Stars",
         "note": "Подойдёт «Бравл Старс»."
@@ -114,7 +111,7 @@ window.QUIZ_MEDIA = {
       {
         "number": 4,
         "file": "assets/audio/round2/q04.mp3",
-        "durationSec": 6.0,
+        "durationSec": 6,
         "prompt": "Из какого мультфильма этот звук?",
         "answer": "Губка Боб",
         "note": "Шаги. Подойдёт «Спанч Боб»."
@@ -130,7 +127,7 @@ window.QUIZ_MEDIA = {
       {
         "number": 6,
         "file": "assets/audio/round2/q06.mp3",
-        "durationSec": 8.0,
+        "durationSec": 8,
         "prompt": "Как называется песня?",
         "answer": "Тону",
         "note": "Исполнитель не обязателен."
@@ -218,17 +215,17 @@ window.QUIZ_MEDIA = {
           531
         ],
         "viewport": [
-          119,
-          135,
-          288,
-          162
+          301,
+          195,
+          43,
+          43
         ],
         "group": "Узнай по фрагменту",
         "prompt": "Кто в кадре?",
         "instruction": "Напишите, кого вы видите и во что он одет.",
         "seconds": 30,
         "answer": "Чёрный кот в капюшоне",
-        "note": "Нужны две детали: кот и капюшон. «Кот в худи» тоже подходит."
+        "note": "Подойдут «чёрный кот», «кот в капюшоне» и «кот в худи»."
       },
       {
         "number": 6,
@@ -238,10 +235,10 @@ window.QUIZ_MEDIA = {
           1024
         ],
         "viewport": [
-          707,
-          90,
-          640,
-          360
+          842,
+          48,
+          386,
+          138
         ],
         "group": "Узнай по фрагменту",
         "prompt": "Как зовут героиню мема?",
@@ -258,17 +255,18 @@ window.QUIZ_MEDIA = {
           1000
         ],
         "viewport": [
-          652,
-          514,
-          272,
-          153
+          608,
+          541,
+          96,
+          96
         ],
         "group": "Крупным планом",
         "prompt": "Что на фото?",
         "instruction": "Какое растение попало в кадр?",
         "seconds": 30,
         "answer": "Ёлка",
-        "note": "Подойдут «ель», «ёлка» или «новогодняя ёлка»."
+        "note": "Подойдут «ель», «ёлка» или «новогодняя ёлка».",
+        "rotation": 90
       },
       {
         "number": 8,
@@ -278,17 +276,18 @@ window.QUIZ_MEDIA = {
           660
         ],
         "viewport": [
-          383,
-          109,
-          496,
-          279
+          798,
+          282,
+          133,
+          133
         ],
         "group": "Крупным планом",
         "prompt": "Что на фото?",
         "instruction": "Какой фрукт обычно покупают к Новому году?",
         "seconds": 30,
         "answer": "Мандарин",
-        "note": "«Мандаринка» и «мандарины» тоже засчитываем."
+        "note": "«Мандаринка» и «мандарины» тоже засчитываем.",
+        "rotation": 270
       }
     ]
   }

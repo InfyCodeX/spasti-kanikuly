@@ -3,7 +3,8 @@
 const $ = id => document.getElementById(id);
 const stage = $('stage');
 const dialog = $('dialog');
-const storageKey = 'winter-quiz-v1';
+const storageKey = 'winter-quiz-v2';
+const audioKey = 'winter-quiz-v1-audio';
 const read = key => {
   try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
 };
@@ -14,7 +15,7 @@ const fresh = () => ({
   scene: 'lobby', round: 0, index: 0, teams: [], scores: [], unlocked: 0,
   shown: 0, review: 0, tie: 0, contenders: [], winners: [], timer: null, hidden: false
 });
-const preferences = { music: 65, clips: 80, muted: false, ...read(storageKey + '-audio') };
+const preferences = { music: 65, clips: 80, muted: false, ...read(audioKey) };
 let resume = read(storageKey);
 let game = fresh();
 let draft = ['', '', '', ''];
@@ -28,7 +29,8 @@ let epoch = 0;
 let imageReady = false;
 let clipMode = '';
 let clipJob = 0;
-let clipWait = 0;
+let advanceTimeout = 0;
+let previousSecond = null;
 let musicId = null;
 let musicChange = 0;
 let audioContext;
@@ -38,7 +40,7 @@ const bed = new Audio();
 const clip = new Audio();
 const round = () => rounds[game.round];
 const entry = () => round().items[game.index];
-const maxScore = () => 23 + game.shown;
+const maxScore = () => rounds.slice(0, 3).reduce((sum, item) => sum + item.items.length, 0) + game.shown;
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'})[c]);
 const button = (label, action, options = '') => `<button type="button" data-act="${action}" ${options}>${label}</button>`;
 const primary = (label, action, props = '') => button(label, action, `class="primary" ${props}`);
@@ -62,7 +64,8 @@ function musicForScene() {
   switch (game.scene) {
     case 'lobby': return 'lobby';
     case 'story': return 'freeze';
-    case 'intro': case 'task': case 'reward':
+    case 'intro': return round().introMusic ?? round().music ?? null;
+    case 'task': case 'reward':
       if (game.round === 3) return game.scene === 'task' && game.timer?.status === 'run' ? 'round4' : null;
       return round().music ?? null;
     case 'thawed': return 'thaw';
@@ -86,8 +89,8 @@ function syncMusic({ immediate = false, restart = false } = {}) {
     const track = media.music.find(item => item.id === next);
     const sameTrack = bed.getAttribute('src') === track.file;
     if (!sameTrack || restart || next !== 'round4') bed.src = track.file;
-    bed.loop = track.loop;
-    if (next === 'round4' && !restart && game.timer) {
+    bed.loop = track.loop || game.scene === 'intro';
+    if (next === 'round4' && game.scene === 'task' && !restart && game.timer) {
       bed.currentTime = Math.max(0, round().seconds - timeLeft() / 1000);
     }
     applyAudio();
@@ -116,31 +119,35 @@ function unlockAudio() {
   } catch { /* A timer still completes silently if audio is unavailable. */ }
   syncMusic({ immediate: true });
 }
-function chime() {
+function timerSound(end = false) {
   if (preferences.muted || !audioContext || preferences.clips === 0) return;
-  const start = audioContext.currentTime;
-  const tone = audioContext.createOscillator();
-  const level = audioContext.createGain();
-  tone.type = 'sine';
-  tone.frequency.setValueAtTime(660, start);
-  tone.frequency.exponentialRampToValueAtTime(495, start + .26);
-  level.gain.setValueAtTime(.001, start);
-  level.gain.exponentialRampToValueAtTime(.13 * preferences.clips / 100, start + .045);
-  level.gain.exponentialRampToValueAtTime(.001, start + .34);
-  tone.connect(level).connect(audioContext.destination);
-  tone.start(start);
-  tone.stop(start + .35);
+  const lastSeconds = Math.ceil(timeLeft() / 1000) <= 5;
+  const hits = end ? [[0, 1100, .19], [.18, 1100, .42]] : [[0, lastSeconds ? 1050 : 810, .041]];
+  hits.forEach(([delay, pitch, length]) => {
+    const start = audioContext.currentTime + delay;
+    const tone = audioContext.createOscillator();
+    const level = audioContext.createGain();
+    const volume = (end ? .56 : lastSeconds ? .34 : .22) * preferences.clips / 100;
+    tone.type = end ? 'triangle' : 'sine';
+    tone.frequency.setValueAtTime(pitch, start);
+    tone.frequency.exponentialRampToValueAtTime(pitch * (end ? .64 : .74), start + length);
+    level.gain.setValueAtTime(.001, start);
+    level.gain.linearRampToValueAtTime(volume, start + .004);
+    level.gain.exponentialRampToValueAtTime(.001, start + length);
+    tone.connect(level).connect(audioContext.destination);
+    tone.start(start);
+    tone.stop(start + length + .01);
+  });
 }
 function stopClip() {
   ++clipJob;
-  clearTimeout(clipWait);
   clip.onended = null;
   clip.onerror = null;
   clip.pause();
   clipMode = '';
 }
-function playClip(item, automatic = false) {
-  if (automatic && ['first', 'gap', 'second'].includes(clipMode)) return;
+function playClip(item) {
+  const duringTask = game.scene === 'task';
   stopClip();
   const job = clipJob;
   const failed = () => {
@@ -150,37 +157,27 @@ function playClip(item, automatic = false) {
     refreshTask();
     if (game.scene === 'review') $('review-status').textContent = 'Не удалось воспроизвести запись. Можно повторить попытку.';
   };
-  const play = mode => {
-    if (job !== clipJob) return;
-    clipMode = mode;
-    refreshTask();
-    clip.currentTime = 0;
-    clip.play().catch(failed);
-  };
   clip.src = item.file;
   applyAudio();
   clip.onerror = failed;
   clip.onended = () => {
     if (job !== clipJob) return;
-    if (clipMode === 'first') {
-      clipMode = 'gap';
-      refreshTask();
-      clipWait = setTimeout(() => play('second'), media.round2.pauseBetweenMs);
-    } else {
-      const completedPair = clipMode === 'second';
-      clipMode = '';
-      if (completedPair && !game.timer) startTimer();
-      refreshTask();
-    }
+    clipMode = '';
+    if (duringTask && !game.timer) startTimer();
+    refreshTask();
   };
   if (game.scene === 'review') $('review-status').textContent = '';
-  play(automatic ? 'first' : 'repeat');
+  clipMode = 'playing';
+  refreshTask();
+  clip.play().catch(failed);
 }
 function startTimer() {
   if (game.scene !== 'task' || game.timer?.status === 'run' || game.timer?.status === 'done') return;
   const remaining = game.timer?.remaining ?? round().seconds * 1000;
   const fromStart = !game.timer;
   game.timer = { status: 'run', remaining, until: Date.now() + remaining };
+  previousSecond = Math.ceil(remaining / 1000);
+  timerSound();
   if (game.round === 3) syncMusic({ immediate: true, restart: fromStart });
   checkpoint();
   refreshTask();
@@ -197,15 +194,31 @@ function tick() {
   if (timeLeft() <= 0) {
     game.timer = { status: 'done', remaining: 0 };
     if (game.round === 3) syncMusic({ immediate: true });
-    chime();
+    timerSound(true);
     checkpoint();
+    if (game.round === 0) scheduleAdvance();
+  } else {
+    const second = Math.ceil(timeLeft() / 1000);
+    if (second !== previousSecond) {
+      previousSecond = second;
+      timerSound();
+    }
   }
   refreshTask();
 }
 setInterval(tick, 100);
 
+function scheduleAdvance() {
+  clearTimeout(advanceTimeout);
+  advanceTimeout = setTimeout(() => {
+    if (game.scene !== 'task' || game.round !== 0 || game.timer?.status !== 'done') return;
+    navigationAt = performance.now();
+    nextTask();
+  }, 1800);
+}
 function route(scene, patch = {}) {
   ++epoch;
+  clearTimeout(advanceTimeout);
   stopClip();
   secret = false;
   imageReady = false;
@@ -219,7 +232,8 @@ function route(scene, patch = {}) {
   checkpoint();
   syncMusic({ immediate: game.round === 1 && ['intro', 'task'].includes(scene) });
   if (scene === 'task') {
-    if (game.round === 1 && !game.timer) playClip(entry(), true);
+    if (game.round === 0 && game.timer?.status === 'done') scheduleAdvance();
+    if (game.round === 1 && !game.timer) playClip(entry());
     if (game.round === 2) loadClue();
   }
   stage.focus({ preventScroll: true });
@@ -261,17 +275,19 @@ function story() {
     <div class="hero-art"><div class="halo"></div>${queen()}<div class="story-calendar">${calendar()}</div></div></section>`;
 }
 function intro() {
+  const isCharades = game.round === 3;
+  const count = round().items.length;
   return `<section class="round-intro scene"><div>
     ${eyebrow(`РАУНД ${game.round + 1} ИЗ 4`)}<h1>${round().title}</h1><p class="lead">${round().rules}</p>
-    <div class="metrics"><span><strong>${round().items.length}</strong> заданий</span><span><strong>${round().seconds} с</strong> ${game.round === 1 ? 'на ответ после записи' : 'на задание'}</span><span><strong>${round().items.length}</strong> баллов</span></div>
+    <div class="metrics"><span><strong>${count}</strong> ${isCharades ? 'разные роли' : 'заданий'}</span><span><strong>${round().seconds} с</strong> ${isCharades ? 'на общий показ' : game.round === 1 ? 'на ответ после записи' : 'на задание'}</span><span><strong>${isCharades ? '1' : count}</strong> ${isCharades ? 'балл за свою роль' : 'баллов'}</span></div>
     ${navigation(button('← Назад', 'back'), primary('Начать раунд →', 'round-start'))}
-    </div><div class="round-art" aria-hidden="true"><div class="orbit"></div><span>${round().icon}</span></div></section>`;
+    </div></section>`;
 }
 function picture(item, reveal = false) {
   if (!item.viewport || reveal) return `<img class="evidence" src="${item.file}" alt="${reveal ? esc(item.answer) : 'Визуальная улика'}">`;
   const [x, y, w, h] = item.viewport;
   const [width, height] = item.size;
-  return `<div role="img" aria-label="Увеличенный фрагмент изображения" class="evidence crop" style="aspect-ratio:${w}/${h}"><img src="${item.file}" alt="" style="width:${width / w * 100}%;left:${-x / w * 100}%;top:${-y / h * 100}%"></div>`;
+  return `<div role="img" aria-label="Увеличенный фрагмент изображения" class="evidence crop" style="--crop-ratio:${w / h};--rotation:${item.rotation ?? 0}deg"><div class="crop-plane"><img src="${item.file}" alt="" style="width:${width / w * 100}%;left:${-x / w * 100}%;top:${-y / h * 100}%"></div></div>`;
 }
 function loadClue() {
   const image = stage.querySelector('.evidence img, img.evidence');
@@ -292,13 +308,17 @@ function taskView() {
     () => `<div class="film-frame"><div class="film-holes"></div><p id="film-prompt">${game.hidden ? 'Описание скрыто' : esc(entry().prompt)}</p><div class="film-holes"></div></div>`,
     () => `<h1 class="question">${entry().prompt}</h1><div id="wave" class="wave" aria-hidden="true">${Array.from({ length: 19 }, (_, i) => `<i style="--i:${i};--h:${24 + 70 * Math.sin(Math.PI * (i + 1) / 20) * (.6 + .4 * Math.cos(i * 1.8) ** 2)}%"></i>`).join('')}</div>`,
     () => `<div class="clue-body"><h1 class="question">${entry().prompt}</h1>${picture(entry())}</div>`,
-    () => secret ? `<div class="secret"><h1 class="question">${entry().answer}</h1><p>Только для показывающих участников.</p></div>` :
-      `<div class="safe"><span aria-hidden="true">✷</span><h1 class="question">Выберите участника от команды</h1><p>Четыре участника показывают сценку одновременно.</p></div>`
+    () => secret ? `<div class="secret"><h1 class="question">Секретные роли</h1><p>Каждый участник показывает свою роль только своей команде.</p><div class="role-grid">${roleCards()}</div></div>` :
+      `<div class="safe"><span aria-hidden="true">✷</span><h1 class="question">Выберите по одному участнику от команды</h1><p>Четыре разные роли. Все показывают одновременно, каждый — своей команде.</p></div>`
   ][game.round]();
-  return `<section class="task scene"><div class="task-top"><div>${eyebrow(`РАУНД ${game.round + 1} / 4 &nbsp; · &nbsp; ЗАДАНИЕ ${game.index + 1} / ${round().items.length}`)}<h2>${round().title}</h2></div>
+  const step = game.round === 3 ? 'ОБЩИЙ ПОКАЗ' : `ЗАДАНИЕ ${game.index + 1} / ${round().items.length}`;
+  return `<section class="task scene"><div class="task-top"><div>${eyebrow(`РАУНД ${game.round + 1} / 4 &nbsp; · &nbsp; ${step}`)}<h2>${round().title}</h2></div>
     <div class="timer" id="timer" aria-label="Таймер"><strong id="clock"></strong><small id="timer-state" aria-live="polite"></small></div></div>
     <div class="task-body">${body}</div><div class="task-meta" id="task-status" role="status"></div>
     <div class="task-controls" id="task-controls"></div></section>`;
+}
+function roleCards() {
+  return rounds[3].items.map((item, i) => `<article class="role-card"><h2>${esc(game.teams[i])}</h2><strong>${esc(item.answer)}</strong></article>`).join('');
 }
 function refreshTask() {
   if (game.scene !== 'task') return;
@@ -309,20 +329,23 @@ function refreshTask() {
   const message = { run: 'На ответ', pause: 'Пауза', done: 'Время вышло!' }[status] ?? 'До старта';
   if ($('timer-state').textContent !== message) $('timer-state').textContent = message;
   $('timer').classList.toggle('expired', status === 'done');
-  const playback = { first: 'Первое прослушивание', gap: 'Пауза перед повтором', second: 'Второе прослушивание', repeat: 'Повторное прослушивание', error: 'Запись недоступна. Повторите попытку или запустите отсчёт вручную.' };
-  const taskStatus = game.round === 1 ? playback[clipMode] ?? '' : '';
-  if (game.round === 1 && $('task-status').textContent !== taskStatus) $('task-status').textContent = taskStatus;
-  $('wave')?.classList.toggle('playing', ['first', 'second', 'repeat'].includes(clipMode));
+  $('timer').classList.toggle('timer-urgent', Boolean(status) && seconds <= 5 && seconds > 0);
+  $('timer').style.setProperty('--time', `${seconds / round().seconds * 100}%`);
+  const playback = { playing: 'Слушайте фрагмент', error: 'Запись не запустилась. Попробуйте снова или запустите отсчёт вручную.' };
+  const taskStatus = game.round === 1 ? playback[clipMode] ?? '' :
+    game.round === 0 && status === 'done' ? (game.index + 1 === round().items.length ? 'Раунд завершён' : 'Следующее задание откроется автоматически') : '';
+  if (game.round !== 2 && $('task-status').textContent !== taskStatus) $('task-status').textContent = taskStatus;
+  $('wave')?.classList.toggle('playing', clipMode === 'playing');
   const timerButton = status === 'done' ? '' : button(status === 'run' ? 'Пауза' : status === 'pause' ? 'Продолжить' : 'Запустить таймер', 'timer');
-  const pair = ['first', 'gap', 'second'].includes(clipMode);
   const controls = [
     () => [timerButton, !status && button('Скрыть описание и запустить таймер', 'hide-start'), button(game.hidden ? 'Показать описание' : 'Скрыть описание', 'toggle')],
-    () => [(status || clipMode === 'error') && timerButton, button('Повторить запись', 'repeat', pair ? 'disabled' : '')],
+    () => [(status || clipMode === 'error') && timerButton, clipMode === 'error' && !status && button('Запустить запись', 'retry-audio')],
     () => [imageReady && timerButton],
-    () => secret ? [primary('Скрыть секретное задание', 'conceal')] :
-      [!status && button('Показать секретное задание', 'secret'), timerButton, (game.shown || status === 'done') && button('Завершить раунд досрочно', 'early', 'class="quiet"')]
+    () => secret ? [primary('Скрыть роли', 'conceal'), button('Печать карточек', 'roles')] :
+      [!status && button('Показать секретные роли', 'secret'), timerButton, ['run', 'pause'].includes(status) && button('Закончить показ досрочно', 'early', 'class="quiet"')]
   ][game.round]();
-  const nav = secret ? '' : navigation(button(game.index ? '← Предыдущее' : '← К правилам', 'back'), primary(game.index < round().items.length - 1 ? 'Следующее задание →' : 'Завершить раунд →', 'next', game.round === 3 && !status ? 'disabled' : ''));
+  const last = game.round === 3 || game.index === round().items.length - 1;
+  const nav = secret ? '' : navigation(button(game.index ? '← Предыдущее' : '← К правилам', 'back'), primary(last ? 'Завершить раунд →' : 'Следующее задание →', 'next', game.round === 3 && status !== 'done' ? 'disabled' : ''));
   const markup = navigation(...controls) + nav;
   if ($('task-controls').dataset.markup !== markup) {
     $('task-controls').innerHTML = markup;
@@ -351,7 +374,7 @@ function thawed() {
 }
 function reviewPages() {
   return rounds.flatMap((r, ri) => {
-    const items = ri === 3 ? r.items.slice(0, game.shown) : r.items;
+    const items = ri === 3 && !game.shown ? [] : r.items;
     const size = ri === 2 ? 1 : 4;
     return Array.from({ length: Math.ceil(items.length / size) }, (_, page) => ({
       r, ri, offset: page * size, items: items.slice(page * size, (page + 1) * size)
@@ -364,17 +387,23 @@ function showReview() {
   return `<section class="scene review">${eyebrow(`ПРОВЕРКА &nbsp; · &nbsp; ${game.review + 1} / ${pages.length}`)}
     <h1>${page.r.title}</h1>
     ${game.review === 0 ? '<p class="lead">Обменяйтесь бланками. За каждый правильный ответ — 1 балл.</p>' : ''}
-    ${page.ri === 3 ? '<p>Засчитывайте ответы, передающие смысл сценки.</p>' : ''}
+    ${page.ri === 3 ? '<p>Каждая команда проверяет свою роль. За верный ответ — 1 балл.</p>' : ''}
     <div class="answer-grid ${page.ri === 2 ? 'visual-review' : ''}">${page.items.map((item, i) => {
       const n = page.offset + i;
       const zoom = page.ri === 2 && item.viewport;
+      const zoomStyle = zoom ? reviewZoomStyle(item) : '';
       return `<article class="answer ${zoom ? 'zoom-answer' : ''}">
-        <div class="answer-text"><span class="answer-number">№ ${n + 1}</span><div class="${zoom ? 'answer-reveal' : ''}"><h2>${esc(item.answer)}</h2>${item.note ? `<p>${esc(item.note)}</p>` : ''}</div>
+        <div class="answer-text"><span class="answer-number">${page.ri === 3 ? esc(game.teams[n]) : `№ ${n + 1}`}</span><div class="${zoom ? 'answer-reveal' : ''}"><h2>${esc(item.answer)}</h2>${item.note ? `<p>${esc(item.note)}</p>` : ''}</div>
         ${page.ri === 1 ? button('▶ Прослушать', 'review-audio', `data-item="${n}"`) : ''}</div>
-        ${page.ri === 2 ? zoom ? `<div class="zoom-stack">${picture(item, true)}${picture(item)}</div>` : picture(item, true) : ''}
+        ${page.ri === 2 ? zoom ? `<div class="zoom-stack" style="${zoomStyle}">${picture(item, true)}${picture(item)}</div>` : picture(item, true) : ''}
       </article>`;
     }).join('')}</div><p id="review-status" role="status"></p>
     ${navigation(button('← Назад', 'back'), primary(game.review + 1 === pages.length ? 'Ввести баллы →' : 'Дальше →', 'review-next'))}</section>`;
+}
+function reviewZoomStyle(item) {
+  const [x, y, w, h] = item.viewport;
+  const [width, height] = item.size;
+  return `--zoom-x:${50 - (x + w / 2) / width * 100}%;--zoom-y:${50 - (y + h / 2) / height * 100}%;--zoom-scale:${Math.min(width / w, height / h, 5)};--rotation:${item.rotation ?? 0}deg`;
 }
 function scores() {
   return `<section class="scene results">${eyebrow('ИТОГИ ИГРЫ')}<h1>Баллы команд</h1><p class="lead">Введите итоговую сумму по бланкам. Максимум — ${maxScore()}.</p>
@@ -443,12 +472,14 @@ function printDocument(kind) {
   const block = $('print');
   if (kind === 'sheet') {
     block.innerHTML = `<h1>Спасти каникулы!</h1><p class="print-team">Команда _____________________________________________</p><div class="print-grid">
-      ${rounds.map((r, i) => `<section><h2>${i + 1}. ${r.title}</h2><ol>${r.items.map(() => '<li><span></span></li>').join('')}</ol><p>Баллы __________</p></section>`).join('')}</div>
+      ${rounds.map((r, i) => `<section><h2>${i + 1}. ${r.title}</h2>${i === 3 ? '<p>Роль вашей команды</p>' : ''}<ol>${'<li><span></span></li>'.repeat(i === 3 ? 1 : r.items.length)}</ol><p>Баллы __________</p></section>`).join('')}</div>
       <p class="print-total">Итого __________ из __________ баллов</p>`;
   } else if (kind === 'key') {
-    block.innerHTML = `<h1>Спасти каникулы! — ключ учителя</h1><p>Один верный ответ — 1 балл. За сценки засчитывайте передачу основного смысла. Учитывайте только проведённые сценки.</p>
+    block.innerHTML = `<h1>Спасти каникулы! — ключ учителя</h1><p>Один верный ответ — 1 балл. В «Крокодиле» каждая команда получает балл за свою роль. Роли приведены по порядку регистрации команд.</p>
       ${rounds.map((r, i) => `<section class="key-section"><h2>${i + 1}. ${r.title}</h2><ol>${r.items.map(item => `<li><strong>${esc(item.answer)}</strong>${item.note ? ` — ${esc(item.note)}` : ''}</li>`).join('')}</ol></section>`).join('')}
       <section class="key-section"><h2>Дополнительные вопросы</h2><ol>${tieQuestions.map(q => `<li>${q[0]} <strong>${q[1]}</strong></li>`).join('')}</ol></section>`;
+  } else if (kind === 'roles') {
+    block.innerHTML = `<h1>Новогодний крокодил</h1><div class="coupons print-roles">${roleCards()}</div>`;
   } else {
     block.innerHTML = `<div class="coupons">${Array.from({ length: 6 }, () => `<section><h2>АНТИДОМАШКА</h2><p>Освобождает от одного домашнего задания по информатике.</p><p>Имя: ____________________</p><p>Дата: ____________________</p><p>Подпись учителя: ____________________</p></section>`).join('')}</div>`;
   }
@@ -468,8 +499,13 @@ function toggleTimer() {
   else if (game.round === 0 || game.round === 3 || game.timer || game.round === 1 && clipMode === 'error') startTimer();
 }
 function nextTask() {
-  if (game.scene !== 'task' || secret || game.round === 3 && !game.timer) return;
-  if (game.round === 3) game.shown = Math.max(game.shown, game.index + 1);
+  if (game.scene !== 'task' || secret) return;
+  if (game.round === 3) {
+    if (game.timer?.status !== 'done') return;
+    game.shown = 1;
+    finishRound();
+    return;
+  }
   if (game.index + 1 === round().items.length) finishRound();
   else task(game.index + 1);
 }
@@ -508,29 +544,24 @@ function resumeGame() {
   }
   route(game.scene);
 }
-function repeat() {
-  if (game.scene === 'task' && game.round === 1 && !['first', 'gap', 'second'].includes(clipMode)) {
-    if (game.timer) playClip(entry());
-    else playClip(entry(), true);
-  }
-}
 function handle(action, target) {
   if (['next', 'back', 'round-start', 'after-reward', 'review-next'].includes(action)) {
     if (performance.now() - navigationAt < 345) return;
     navigationAt = performance.now();
   }
   switch (action) {
-    case 'mute': preferences.muted = !preferences.muted; applyAudio(); save(storageKey + '-audio', preferences); break;
+    case 'mute': preferences.muted = !preferences.muted; applyAudio(); save(audioKey, preferences); break;
     case 'fullscreen': fullscreen(); break;
     case 'settings':
       panel('Настройки громкости', `<label class="volume">Фоновая музыка <output id="music-value">${preferences.music}%</output><input type="range" min="0" max="100" value="${preferences.music}" data-volume="music"></label>
-        <label class="volume">Аудиозадания и сигнал <output id="clips-value">${preferences.clips}%</output><input type="range" min="0" max="100" value="${preferences.clips}" data-volume="clips"></label>
-        <p>Пробел — таймер. Стрелки — задания. R — повтор записи. M — звук. F — полный экран.</p>${navigation(primary('Готово', 'close'))}`);
+        <label class="volume">Аудиозадания и таймер <output id="clips-value">${preferences.clips}%</output><input type="range" min="0" max="100" value="${preferences.clips}" data-volume="clips"></label>
+        <p>Пробел — таймер. Стрелки — задания. M — звук. F — полный экран.</p>${navigation(primary('Готово', 'close'))}`);
       break;
     case 'materials':
       panel('Печатные материалы', navigation(button('Командный бланк', 'sheet'), button('Ключ учителя', 'key'), button('Купоны «Антидомашка»', 'coupons'), button('Закрыть', 'close')));
       break;
     case 'sheet': case 'coupons': printDocument(action); break;
+    case 'roles': if (secret) printDocument(action); break;
     case 'key':
       confirmAction('Показать ключ учителя?', 'В окне печати будут видны все правильные ответы. Убедитесь, что класс не видит экран.', 'Открыть ключ', () => printDocument('key'));
       break;
@@ -559,7 +590,7 @@ function handle(action, target) {
       checkpoint(); refreshTask(); break;
     case 'next': nextTask(); break;
     case 'back': goBack(); break;
-    case 'repeat': repeat(); break;
+    case 'retry-audio': if (clipMode === 'error' && !game.timer) playClip(entry()); break;
     case 'secret':
       confirmAction('Вы отключили дублирование?', 'Убедитесь, что класс не видит экран. Пригласите четырёх показывающих участников.', 'Показать участникам', () => {
         if (game.scene !== 'task' || game.round !== 3 || game.timer) return;
@@ -569,8 +600,8 @@ function handle(action, target) {
     case 'conceal':
       secret = false; render(); stage.focus({ preventScroll: true }); break;
     case 'early':
-      confirmAction('Завершить «Крокодил» досрочно?', 'В итоговый максимум войдут только проведённые задания.', 'Завершить раунд', () => {
-        if (game.timer?.status === 'done') game.shown = Math.max(game.shown, game.index + 1);
+      confirmAction('Закончить показ досрочно?', 'Все команды смогут получить по одному баллу за свою роль.', 'Завершить раунд', () => {
+        game.shown = 1;
         finishRound();
       });
       break;
@@ -603,7 +634,7 @@ document.addEventListener('input', event => {
     preferences[volume] = Number(input.value);
     $(volume + '-value').textContent = input.value + '%';
     applyAudio();
-    save(storageKey + '-audio', preferences);
+    save(audioKey, preferences);
   }
   if (input.form?.id === 'teams-form') draft[Number(input.name.slice(4))] = input.value;
   if (input.form?.id === 'scores-form') {
@@ -657,7 +688,7 @@ document.addEventListener('submit', event => {
 document.addEventListener('keydown', event => {
   if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || dialog.open || event.target.closest('input, textarea, select, [contenteditable]')) return;
   const key = event.key.toLowerCase();
-  const action = { arrowright: 'next', arrowleft: 'back', ' ': 'timer', r: 'repeat', к: 'repeat', m: 'mute', ь: 'mute', f: 'fullscreen', а: 'fullscreen' }[key];
+  const action = { arrowright: 'next', arrowleft: 'back', ' ': 'timer', m: 'mute', ь: 'mute', f: 'fullscreen', а: 'fullscreen' }[key];
   if (!action || key === ' ' && event.target.closest('button') || key.startsWith('arrow') && game.scene !== 'task') return;
   event.preventDefault();
   unlockAudio();
@@ -668,8 +699,7 @@ document.addEventListener('fullscreenchange', () => {
   $('fullscreen').setAttribute('aria-label', document.fullscreenElement ? 'Выйти из полноэкранного режима' : 'Полноэкранный режим');
 });
 window.addEventListener('pagehide', checkpoint);
-$('weather').innerHTML = '<div class="winter-ridge"></div><div class="ornaments"><span></span><span></span><span></span></div>' +
-  Array.from({ length: 35 }, (_, i) =>
+$('weather').innerHTML = Array.from({ length: 35 }, (_, i) =>
     `<i style="--x:${i * 43 % 100}%;--y:${i * 67 % 100}%;--s:${2 + i % 4}px;--d:${5 + i % 11}s;--delay:-${i % 9}s"></i>`).join('');
 applyAudio();
 render();
