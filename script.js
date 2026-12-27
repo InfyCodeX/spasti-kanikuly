@@ -101,7 +101,7 @@ function syncMusic({ immediate = false, restart = false } = {}) {
   const started = performance.now();
   function fade(now) {
     if (revision !== musicChange) return;
-    const fraction = Math.min(1, (now - started) / 180);
+    const fraction = Math.max(0, Math.min(1, (now - started) / 180));
     bed.volume = preferences.muted ? 0 : initialVolume * (1 - fraction);
     if (fraction < 1) requestAnimationFrame(fade); else start();
   }
