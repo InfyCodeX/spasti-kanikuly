@@ -336,13 +336,16 @@ function reward() {
 }
 function frozen() {
   return `<section class="center scene">${eyebrow('❄ &nbsp; ВСЕ ЧЕТЫРЕ ФРАГМЕНТА СОБРАНЫ')}
-    <h1>Какое слово спрятала Королева?</h1><div class="word">${flags(4)}</div>
+    ${calendar()}<h1>Какое слово спрятала Королева?</h1><div class="word">${flags(4)}</div>
     ${navigation(button('← Назад', 'back'), primary('Разморозить календарь', 'thaw'))}</section>`;
+}
+function garland() {
+  return `<div class="garland" aria-hidden="true">${Array.from({ length: 13 }, (_, i) => `<i style="--i:${i}"></i>`).join('')}</div>`;
 }
 function thawed() {
   return `<section class="center scene thawed ${thawedNow ? 'thaw-animation' : ''}">
-    <div class="garland" aria-hidden="true">${Array.from({ length: 13 }, (_, i) => `<i style="--i:${i}"></i>`).join('')}</div>
-    ${calendar(true)}<div class="word aligned">${flags(4, ['КА','НИ','КУ','ЛЫ'])}</div>
+    ${garland()}<div class="thaw-calendar">${calendar(true)}<div class="ice-cover" aria-hidden="true"><i></i><i></i><i></i></div></div>
+    <div class="word aligned">${flags(4, ['КА','НИ','КУ','ЛЫ'])}</div>
     <h1>Каникулы спасены!</h1><p class="lead">Вы разморозили школьный календарь!</p>
     ${navigation(primary('Перейти к проверке →', 'check'))}</section>`;
 }
@@ -400,7 +403,7 @@ function podium() {
   const rows = standings();
   const row = item => `<div class="podium-team ${item.winner ? 'winner' : ''}" style="--place:${item.place}">
     <span class="place">${item.place} место</span><strong>${esc(item.name)}</strong><small>${item.score} / ${maxScore()} баллов</small></div>`;
-  return `<section class="scene center podium-scene">${eyebrow('✷ &nbsp; НАГРАЖДЕНИЕ')}<h1>Пьедестал</h1>
+  return `<section class="scene center podium-scene">${garland()}${eyebrow('✷ &nbsp; НАГРАЖДЕНИЕ')}<h1>Пьедестал</h1>
     <div class="podium">${rows.slice(0, 3).map(row).join('')}</div><div class="fourth">${row(rows[3])}</div>
     <p class="prize">Поздравляем! Вы получаете купоны «Антидомашка» по информатике!</p>
     ${navigation(button('Исправить баллы', 'edit-scores'), button('Печать купонов', 'coupons'), primary('Новая игра', 'new'))}</section>`;
@@ -665,7 +668,8 @@ document.addEventListener('fullscreenchange', () => {
   $('fullscreen').setAttribute('aria-label', document.fullscreenElement ? 'Выйти из полноэкранного режима' : 'Полноэкранный режим');
 });
 window.addEventListener('pagehide', checkpoint);
-$('weather').innerHTML = Array.from({ length: 35 }, (_, i) =>
-  `<i style="--x:${i * 43 % 100}%;--y:${i * 67 % 100}%;--s:${2 + i % 4}px;--d:${5 + i % 11}s;--delay:-${i % 9}s"></i>`).join('');
+$('weather').innerHTML = '<div class="winter-ridge"></div><div class="ornaments"><span></span><span></span><span></span></div>' +
+  Array.from({ length: 35 }, (_, i) =>
+    `<i style="--x:${i * 43 % 100}%;--y:${i * 67 % 100}%;--s:${2 + i % 4}px;--d:${5 + i % 11}s;--delay:-${i % 9}s"></i>`).join('');
 applyAudio();
 render();
