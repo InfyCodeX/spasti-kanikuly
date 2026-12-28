@@ -28,7 +28,6 @@ let epoch = 0;
 let imageReady = false;
 let clipMode = '';
 let clipJob = 0;
-let clipDelay = 0;
 let advanceTimeout = 0;
 let previousSecond = null;
 let musicId = null;
@@ -65,7 +64,8 @@ function musicForScene() {
   switch (game.scene) {
     case 'lobby': return 'lobby';
     case 'story': return 'freeze';
-    case 'intro': case 'task': case 'reward': return round().music ?? null;
+    case 'intro': return round().introMusic ?? round().music ?? null;
+    case 'task': case 'reward': return round().music ?? null;
     case 'thawed': return 'thaw';
     case 'podium': return 'podium';
     default: return null;
@@ -135,7 +135,6 @@ function timerSound(end = false) {
 }
 function stopClip() {
   ++clipJob;
-  clearTimeout(clipDelay);
   clip.onended = null;
   clip.onerror = null;
   clip.pause();
@@ -155,17 +154,12 @@ function playClip(item, initialPair = false) {
   applyAudio();
   clip.onerror = failed;
   clip.onended = () => {
-    if (job !== clipJob) return;
+    if (job !== clipJob || !clip.ended) return;
     if (clipMode === 'first') {
-      clipMode = 'gap';
+      clipMode = 'second';
+      clip.currentTime = 0;
       refreshTask();
-      clipDelay = setTimeout(() => {
-        if (job !== clipJob) return;
-        clipMode = 'second';
-        clip.currentTime = 0;
-        refreshTask();
-        clip.play().catch(failed);
-      }, 3000);
+      clip.play().catch(failed);
       return;
     }
     const shouldStartTimer = clipMode === 'second';
@@ -235,6 +229,7 @@ function route(scene, patch = {}) {
   syncMusic({ immediate: game.round === 1 && ['intro', 'task'].includes(scene) });
   if (scene === 'task') {
     if (game.round === 0 && game.timer?.status === 'done') scheduleAdvance();
+    if (game.round === 1 && !game.timer) playClip(entry(), true);
     if (game.round === 2) loadClue();
   }
   stage.focus({ preventScroll: true });
@@ -331,7 +326,7 @@ function refreshTask() {
   $('timer').classList.toggle('expired', status === 'done');
   $('timer').classList.toggle('timer-urgent', Boolean(status) && seconds <= 5 && seconds > 0);
   $('timer').style.setProperty('--time', `${seconds / round().seconds * 100}%`);
-  const playback = { first: 'Первое прослушивание', gap: 'Короткая пауза перед вторым прослушиванием', second: 'Второе прослушивание', repeat: 'Дополнительное прослушивание', error: 'Запись не запустилась. Попробуйте снова.' };
+  const playback = { first: 'Первое прослушивание', second: 'Второе прослушивание', repeat: 'Дополнительное прослушивание', error: 'Запись не запустилась. Попробуйте снова.' };
   const taskStatus = game.round === 1 ? playback[clipMode] ?? '' :
     game.round === 0 && status === 'done' ? (game.index + 1 === round().items.length ? 'Раунд завершён' : 'Следующее задание откроется автоматически') : '';
   if (game.round !== 2 && $('task-status').textContent !== taskStatus) $('task-status').textContent = taskStatus;
@@ -340,7 +335,7 @@ function refreshTask() {
   const controls = [
     () => [timerButton, !status && button('Скрыть описание и запустить таймер', 'hide-start'), button(game.hidden ? 'Показать описание' : 'Скрыть описание', 'toggle')],
     () => status ? [timerButton, button('Прослушать ещё раз', 'task-audio', clipMode === 'repeat' ? 'disabled' : '')] :
-      [button('Запустить запись', 'task-audio', clipMode && clipMode !== 'error' ? 'disabled' : '')],
+      [clipMode === 'error' && button('Запустить запись', 'task-audio')],
     () => [imageReady && timerButton],
     () => [timerButton]
   ][game.round]();

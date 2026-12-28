@@ -147,6 +147,17 @@ input::placeholder { color: #acbbd4; opacity: 1; }
 @keyframes wave { to { transform: scaleY(1.18); } }
 .clue-body { width: 100%; display: grid; justify-items: center; gap: 9px; }
 .clue-body .question { font-size: clamp(1.3rem, 2.7vw, 2.8rem); }
+.task:has(.clue-body) {
+  --clue-chrome: 355px;
+  --clue-height: clamp(12rem, min(56dvh, calc(100dvh - var(--clue-chrome))), 42rem);
+  gap: 8px;
+  padding-block: 10px;
+}
+.task:has(.clue-instruction) { --clue-chrome: 375px; }
+.task:has(.clue-body) .timer strong { font-size: clamp(2.1rem, 4vw, 4.6rem); }
+.task .clue-body { gap: 5px; }
+.task .clue-body .evidence { max-height: var(--clue-height); }
+.task .clue-body .crop { width: min(100%, calc(var(--crop-ratio) * var(--clue-height))); }
 .evidence { display: block; width: auto; max-width: 100%; height: auto; max-height: 44vh; object-fit: contain; border-radius: 10px; }
 .crop { width: min(100%, calc(var(--crop-ratio) * 44vh)); aspect-ratio: var(--crop-ratio); overflow: hidden; position: relative; }
 .crop-plane { position: absolute; inset: 0; transform: rotate(var(--rotation)); }
