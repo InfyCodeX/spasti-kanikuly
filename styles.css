@@ -155,14 +155,18 @@ input::placeholder { color: #acbbd4; opacity: 1; }
 .task-meta:empty, #review-status:empty, .actions:empty { display: none; }
 .task-controls { display: flex; justify-content: space-between; align-items: center; gap: 8px 16px; flex-wrap: wrap; }
 .task-controls .actions:has([data-act="back"]) { margin-inline-start: auto; }
-.safe, .secret { max-width: 100%; width: min(900px, 100%); border: 1px solid #ffdc976b; border-radius: 22px; background: #150f214f; padding: clamp(17px, 4vh, 44px); }
-.safe > span { color: var(--accent); font-size: 2.7rem; }
-.safe p, .secret p { margin-top: 13px; color: var(--muted); font-size: clamp(1rem, 2vw, 1.5rem); }
-.secret { background: #483141; }
-.role-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 15px; }
-.role-card { min-width: 0; padding: 13px 15px; border: 1px solid #ffdc976b; border-radius: 12px; background: #261b2d; overflow-wrap: anywhere; }
-.role-card h2 { font-size: clamp(1rem, 1.55vw, 1.5rem); color: var(--muted); }
-.role-card strong { display: block; margin-top: 6px; color: var(--accent); font-size: clamp(1.05rem, 2.4vw, 2.35rem); }
+.queen-intro { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); align-items: center; gap: 20px; }
+.queen-intro h1 { font-size: clamp(2.2rem, 4.65vw, 5.3rem); }
+.queen-intro .lead { max-width: 55ch; }
+.queen-intro .hero-art { height: min(56vh, 620px); }
+.queen-speech { margin-top: 15px; color: var(--accent); font-size: clamp(1.05rem, 1.65vw, 1.6rem); }
+.clue-instruction { color: var(--muted); font-size: clamp(1rem, 1.5vw, 1.4rem); }
+.queen-quiz { width: min(1080px, 100%); }
+.queen-quiz .question { margin-bottom: clamp(12px, 3vh, 30px); }
+body[data-theme="party"][data-scene="task"] .task-top h2 { font-size: clamp(1.1rem, 2.35vw, 2.5rem); }
+.option-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: clamp(8px, 1vw, 16px); margin: 0; padding: 0; list-style: none; }
+.option-grid li { display: flex; align-items: center; text-align: left; gap: clamp(8px, 1.4vw, 19px); min-width: 0; padding: clamp(9px, 1.35vw, 20px); border: 1px solid var(--line); border-radius: 15px; background: #241729e8; font-size: clamp(1rem, 2.25vw, 2.3rem); font-weight: 700; overflow-wrap: anywhere; }
+.option-grid strong { flex: 0 0 auto; display: grid; place-items: center; width: clamp(30px, 3.8vw, 58px); aspect-ratio: 1; border-radius: 10px; background: #ffda931c; color: var(--accent); }
 .center { display: grid; justify-items: center; text-align: center; gap: 13px; }
 .center .lead, .center .eyebrow { margin: 0; }
 .center .actions { justify-content: center; margin-top: 7px; }
@@ -227,6 +231,12 @@ input::placeholder { color: #acbbd4; opacity: 1; }
 .score-grid > label { display: grid; gap: 6px; min-width: 0; padding: 13px; border-radius: 13px; border: 1px solid var(--line); background: #120e1c74; }
 .score-grid span { font-size: clamp(1rem, 1.8vw, 1.65rem); font-weight: 750; overflow-wrap: anywhere; }
 .score-grid input:not([type="checkbox"]) { background: #060e20a6; border: 1px solid var(--line); border-radius: 8px; padding: 7px 11px; width: 100%; }
+.round-scores { min-width: 0; margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 13px; background: #120e1cc9; }
+.round-scores legend { padding-inline: 5px; font-size: 1.15rem; color: var(--ink); overflow-wrap: anywhere; }
+.score-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }
+.score-fields label { min-width: 0; color: var(--ink); }
+.score-fields small { display: block; color: var(--muted); }
+.round-scores output { display: block; margin-top: 6px; color: var(--accent); font-weight: 700; }
 .score-grid .check-team { grid-template-columns: auto 1fr; align-items: center; }
 .check-team input { width: 20px; height: 20px; accent-color: var(--accent); }
 .check-team small { grid-column: 2; color: var(--muted); }
@@ -250,6 +260,9 @@ dialog p { color: var(--muted); margin-bottom: 14px; }
 #print { display: none; }
 @media (max-width: 780px) {
   .lobby { grid-template-columns: 1fr; }
+  .queen-intro { grid-template-columns: 1fr; }
+  .queen-intro .hero-art { height: min(40vh, 330px); }
+  #scores-form .score-grid { grid-template-columns: 1fr; }
   .lobby .hero-art { height: min(52vh, 440px); }
   .hero-title { font-size: clamp(2.6rem, 11vw, 5.2rem); }
   .scene { padding-inline: 18px; }
@@ -287,13 +300,14 @@ dialog p { color: var(--muted); margin-bottom: 14px; }
   .print-grid, .coupons { display: grid; grid-template-columns: 1fr 1fr; gap: 5mm 9mm; }
   .print-grid section { break-inside: avoid; }
   .print-grid ol { margin: 0; padding-left: 7mm; }
-  .print-grid li { height: 9mm; }
-  .print-grid li span { display: inline-block; border-bottom: 1px solid #555; width: 96%; height: 7mm; }
+  .print-grid li { height: 5.8mm; }
+  .print-grid li span { display: inline-block; border-bottom: 1px solid #555; width: 96%; height: 5mm; }
+  .print-grid .print-options { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4mm 6mm; }
+  .print-grid .print-options li { height: auto; }
+  .print-grid .print-options span { width: 12mm; height: 10mm; border: 1px solid #555; vertical-align: middle; }
   .print-team, .print-total { padding-block: 3mm; }
   .key-section { break-inside: avoid; }
   .key-section ol { margin: 0 0 3mm; padding-left: 7mm; }
   .coupons { gap: 0; }
   .coupons section { padding: 7mm 5mm; min-height: 70mm; border: 1px dashed #555; break-inside: avoid; }
-  .print-roles .role-card { padding: 10mm 6mm; min-height: 55mm; border: 1px dashed #555; border-radius: 0; background: white; }
-  .print-roles .role-card h2, .print-roles .role-card strong { color: black; }
 }

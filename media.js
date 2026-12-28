@@ -139,6 +139,70 @@ window.QUIZ_MEDIA = {
         "prompt": "Как называется песня?",
         "answer": "БИЗИ",
         "note": "Регистр не важен."
+      },
+      {
+        "number": 8,
+        "file": "assets/audio/round2/q08.mp3",
+        "durationSec": 5.527,
+        "prompt": "Из какой игры эти звуки?",
+        "answer": "Roblox",
+        "note": "Принимать «Роблокс». Шаги, прыжок и классический звук «уф»."
+      },
+      {
+        "number": 9,
+        "file": "assets/audio/round2/q09.mp3",
+        "durationSec": 5.665,
+        "prompt": "Из какой игры эти звуки?",
+        "answer": "Among Us",
+        "note": "Принимать «Амонг Ас» и «Амонг Ус». Слышны призыв к тишине и сигнал собрания."
+      },
+      {
+        "number": 10,
+        "file": "assets/audio/round2/q10.mp3",
+        "durationSec": 5.03,
+        "prompt": "Из какой игры эти звуки?",
+        "answer": "Subway Surfers",
+        "note": "Принимать Subway Surf, «Сабвей Сёрф» и «Сабвей Сёрферс». Окрик охранника и сбор монет."
+      },
+      {
+        "number": 11,
+        "file": "assets/audio/round2/q11.mp3",
+        "durationSec": 7.185,
+        "prompt": "Из какого мультсериала эти голоса?",
+        "answer": "Гравити Фолз",
+        "note": "Принимать «Гравити Фолс» и Gravity Falls. Подсказка при проверке: дядя Стэн и смех Мэйбл."
+      },
+      {
+        "number": 12,
+        "file": "assets/audio/round2/q12.mp3",
+        "durationSec": 9.485,
+        "prompt": "Из какого мультсериала эта реплика?",
+        "answer": "Смешарики",
+        "note": "Достаточно названия мультсериала. Имена героев не нужны."
+      },
+      {
+        "number": 13,
+        "file": "assets/audio/round2/q13.mp3",
+        "durationSec": 8.475,
+        "prompt": "Из какого мультсериала эта реплика?",
+        "answer": "Фиксики",
+        "note": "Достаточно названия мультсериала, не имени героя."
+      },
+      {
+        "number": 14,
+        "file": "assets/audio/round2/q14.mp3",
+        "durationSec": 5.139,
+        "prompt": "В каком мессенджере звучат эти уведомления?",
+        "answer": "Telegram",
+        "note": "Принимать «Телеграм», «Телеграмм» и «ТГ». Слышны уведомление настольной версии и отправка сообщений."
+      },
+      {
+        "number": 15,
+        "file": "assets/audio/round2/q15.mp3",
+        "durationSec": 5.5,
+        "prompt": "Из какого фильма эти звуки?",
+        "answer": "Один дома",
+        "note": "Принимать «Один дома», «Один дома 1» и Home Alone. Достаточно названия фильма."
       }
     ]
   },
@@ -288,6 +352,110 @@ window.QUIZ_MEDIA = {
         "answer": "Мандарин",
         "note": "«Мандаринка» и «мандарины» тоже засчитываем.",
         "rotation": 270
+      },
+      {
+        "number": 9,
+        "file": "assets/images/round3/Quiz_3_09.png",
+        "size": [
+          1672,
+          941
+        ],
+        "viewport": null,
+        "prompt": "Кто забыл эти вещи?",
+        "instruction": "Запишите имя персонажа.",
+        "answer": "Гарри Поттер",
+        "note": ""
+      },
+      {
+        "number": 10,
+        "file": "assets/images/round3/Quiz_3_10.png",
+        "size": [
+          1672,
+          941
+        ],
+        "viewport": null,
+        "prompt": "Кто забыл эти вещи?",
+        "instruction": "Запишите имя персонажа.",
+        "answer": "Диппер Пайнс",
+        "note": "Засчитывать также: Диппер."
+      },
+      {
+        "number": 11,
+        "file": "assets/images/round3/Quiz_3_11.png",
+        "size": [
+          1672,
+          941
+        ],
+        "viewport": null,
+        "prompt": "Кто забыл эти вещи?",
+        "instruction": "Запишите имя персонажа.",
+        "answer": "Соник",
+        "note": "Засчитывать также: Ёж Соник, Sonic."
+      },
+      {
+        "number": 12,
+        "file": "assets/images/round3/Quiz_3_12.png",
+        "size": [
+          1672,
+          941
+        ],
+        "viewport": null,
+        "prompt": "Кто забыл эти вещи?",
+        "instruction": "Запишите имя персонажа.",
+        "answer": "Леди Баг",
+        "note": "Засчитывать также: Маринетт, Леди Баг, Ladybug."
+      },
+      {
+        "number": 13,
+        "file": "assets/images/round3/Quiz_3_13.png",
+        "size": [
+          1672,
+          941
+        ],
+        "viewport": null,
+        "prompt": "Кто забыл эти вещи?",
+        "instruction": "Запишите имя персонажа.",
+        "answer": "Кот в сапогах",
+        "note": ""
+      },
+      {
+        "number": 14,
+        "file": "assets/images/round3/Quiz_3_14.png",
+        "size": [
+          1672,
+          941
+        ],
+        "viewport": null,
+        "prompt": "Кто забыл эти вещи?",
+        "instruction": "Запишите имя персонажа.",
+        "answer": "Миньон",
+        "note": "Засчитывать также: Миньоны. Конкретное имя миньона указывать необязательно."
+      },
+      {
+        "number": 15,
+        "file": "assets/images/round3/Quiz_3_15.png",
+        "size": [
+          1672,
+          941
+        ],
+        "viewport": null,
+        "prompt": "Кто забыл эти вещи?",
+        "instruction": "Запишите имя персонажа.",
+        "answer": "Стив из Minecraft",
+        "note": "Засчитывать также: Стив, Steve."
+      },
+      {
+        "number": 16,
+        "file": "assets/images/round3/Quiz_3_16.png",
+        "size": [
+          1672,
+          941
+        ],
+        "viewport": null,
+        "prompt": "Кто забыл эти вещи?",
+        "instruction": "Запишите имя персонажа.",
+        "answer": "Кевин Маккаллистер из фильма «Один дома»",
+        "note": "Засчитывать также: Кевин, Кевин из «Одного дома»."
       }
     ]
   }

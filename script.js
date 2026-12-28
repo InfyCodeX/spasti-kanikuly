@@ -3,7 +3,7 @@
 const $ = id => document.getElementById(id);
 const stage = $('stage');
 const dialog = $('dialog');
-const storageKey = 'winter-quiz-v2';
+const storageKey = 'winter-quiz-v3';
 const audioKey = 'winter-quiz-v1-audio';
 const read = key => {
   try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
@@ -13,13 +13,12 @@ function save(key, value) {
 }
 const fresh = () => ({
   scene: 'lobby', round: 0, index: 0, teams: [], scores: [], unlocked: 0,
-  shown: 0, review: 0, tie: 0, contenders: [], winners: [], timer: null, hidden: false
+  roundScores: [], review: 0, tie: 0, contenders: [], winners: [], timer: null, hidden: false
 });
 const preferences = { music: 65, clips: 80, muted: false, ...read(audioKey) };
 let resume = read(storageKey);
 let game = fresh();
 let draft = ['', '', '', ''];
-let secret = false;
 let tieAnswer = false;
 let tieDraft = {};
 let tieMarks = new Set();
@@ -29,6 +28,7 @@ let epoch = 0;
 let imageReady = false;
 let clipMode = '';
 let clipJob = 0;
+let clipDelay = 0;
 let advanceTimeout = 0;
 let previousSecond = null;
 let musicId = null;
@@ -40,7 +40,8 @@ const bed = new Audio();
 const clip = new Audio();
 const round = () => rounds[game.round];
 const entry = () => round().items[game.index];
-const maxScore = () => rounds.slice(0, 3).reduce((sum, item) => sum + item.items.length, 0) + game.shown;
+const total = scores => scores.reduce((sum, score) => sum + Number(score), 0);
+const maxScore = () => total(rounds.map(item => item.items.length));
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'})[c]);
 const button = (label, action, options = '') => `<button type="button" data-act="${action}" ${options}>${label}</button>`;
 const primary = (label, action, props = '') => button(label, action, `class="primary" ${props}`);
@@ -64,18 +65,15 @@ function musicForScene() {
   switch (game.scene) {
     case 'lobby': return 'lobby';
     case 'story': return 'freeze';
-    case 'intro': return round().introMusic ?? round().music ?? null;
-    case 'task': case 'reward':
-      if (game.round === 3) return game.scene === 'task' && game.timer?.status === 'run' ? 'round4' : null;
-      return round().music ?? null;
+    case 'intro': case 'task': case 'reward': return round().music ?? null;
     case 'thawed': return 'thaw';
     case 'podium': return 'podium';
     default: return null;
   }
 }
-function syncMusic({ immediate = false, restart = false } = {}) {
+function syncMusic({ immediate = false } = {}) {
   const next = audioUnlocked ? musicForScene() : null;
-  if (next === musicId && !restart) {
+  if (next === musicId) {
     ++musicChange;
     applyAudio();
     return;
@@ -87,16 +85,12 @@ function syncMusic({ immediate = false, restart = false } = {}) {
     musicId = next;
     if (!next) return;
     const track = media.music.find(item => item.id === next);
-    const sameTrack = bed.getAttribute('src') === track.file;
-    if (!sameTrack || restart || next !== 'round4') bed.src = track.file;
-    bed.loop = track.loop || game.scene === 'intro';
-    if (next === 'round4' && game.scene === 'task' && !restart && game.timer) {
-      bed.currentTime = Math.max(0, round().seconds - timeLeft() / 1000);
-    }
+    bed.src = track.file;
+    bed.loop = track.loop || next === 'round4';
     applyAudio();
     bed.play().catch(() => {});
   };
-  if (immediate || bed.paused || bed.volume === 0 || game.round === 3) {
+  if (immediate || bed.paused || bed.volume === 0) {
     start();
     return;
   }
@@ -141,13 +135,13 @@ function timerSound(end = false) {
 }
 function stopClip() {
   ++clipJob;
+  clearTimeout(clipDelay);
   clip.onended = null;
   clip.onerror = null;
   clip.pause();
   clipMode = '';
 }
-function playClip(item) {
-  const duringTask = game.scene === 'task';
+function playClip(item, initialPair = false) {
   stopClip();
   const job = clipJob;
   const failed = () => {
@@ -162,30 +156,40 @@ function playClip(item) {
   clip.onerror = failed;
   clip.onended = () => {
     if (job !== clipJob) return;
+    if (clipMode === 'first') {
+      clipMode = 'gap';
+      refreshTask();
+      clipDelay = setTimeout(() => {
+        if (job !== clipJob) return;
+        clipMode = 'second';
+        clip.currentTime = 0;
+        refreshTask();
+        clip.play().catch(failed);
+      }, 3000);
+      return;
+    }
+    const shouldStartTimer = clipMode === 'second';
     clipMode = '';
-    if (duringTask && !game.timer) startTimer();
+    if (shouldStartTimer) startTimer();
     refreshTask();
   };
   if (game.scene === 'review') $('review-status').textContent = '';
-  clipMode = 'playing';
+  clipMode = initialPair ? 'first' : 'repeat';
   refreshTask();
   clip.play().catch(failed);
 }
 function startTimer() {
   if (game.scene !== 'task' || game.timer?.status === 'run' || game.timer?.status === 'done') return;
   const remaining = game.timer?.remaining ?? round().seconds * 1000;
-  const fromStart = !game.timer;
   game.timer = { status: 'run', remaining, until: Date.now() + remaining };
   previousSecond = Math.ceil(remaining / 1000);
   timerSound();
-  if (game.round === 3) syncMusic({ immediate: true, restart: fromStart });
   checkpoint();
   refreshTask();
 }
 function pauseTimer() {
   if (game.timer?.status !== 'run') return;
   game.timer = { status: 'pause', remaining: timeLeft() };
-  if (game.round === 3) syncMusic({ immediate: true });
   checkpoint();
   refreshTask();
 }
@@ -193,7 +197,6 @@ function tick() {
   if (game.scene !== 'task' || game.timer?.status !== 'run') return;
   if (timeLeft() <= 0) {
     game.timer = { status: 'done', remaining: 0 };
-    if (game.round === 3) syncMusic({ immediate: true });
     timerSound(true);
     checkpoint();
     if (game.round === 0) scheduleAdvance();
@@ -201,7 +204,7 @@ function tick() {
     const second = Math.ceil(timeLeft() / 1000);
     if (second !== previousSecond) {
       previousSecond = second;
-      timerSound();
+      if (clip.paused) timerSound();
     }
   }
   refreshTask();
@@ -220,7 +223,6 @@ function route(scene, patch = {}) {
   ++epoch;
   clearTimeout(advanceTimeout);
   stopClip();
-  secret = false;
   imageReady = false;
   if (scene !== 'tie' || game.scene !== 'tie' || patch.tie !== game.tie) {
     tieAnswer = false;
@@ -233,7 +235,6 @@ function route(scene, patch = {}) {
   syncMusic({ immediate: game.round === 1 && ['intro', 'task'].includes(scene) });
   if (scene === 'task') {
     if (game.round === 0 && game.timer?.status === 'done') scheduleAdvance();
-    if (game.round === 1 && !game.timer) playClip(entry());
     if (game.round === 2) loadClue();
   }
   stage.focus({ preventScroll: true });
@@ -275,13 +276,15 @@ function story() {
     <div class="hero-art"><div class="halo"></div>${queen()}<div class="story-calendar">${calendar()}</div></div></section>`;
 }
 function intro() {
-  const isCharades = game.round === 3;
+  const isQueen = game.round === 3;
   const count = round().items.length;
-  return `<section class="round-intro scene"><div>
-    ${eyebrow(`РАУНД ${game.round + 1} ИЗ 4`)}<h1>${round().title}</h1><p class="lead">${round().rules}</p>
-    <div class="metrics"><span><strong>${count}</strong> ${isCharades ? 'разные роли' : 'заданий'}</span><span><strong>${round().seconds} с</strong> ${isCharades ? 'на общий показ' : game.round === 1 ? 'на ответ после записи' : 'на задание'}</span><span><strong>${isCharades ? '1' : count}</strong> ${isCharades ? 'балл за свою роль' : 'баллов'}</span></div>
+  return `<section class="round-intro scene ${isQueen ? 'queen-intro' : ''}"><div>
+    ${eyebrow(`РАУНД ${game.round + 1} ИЗ 4`)}<h1>${round().title}</h1>
+    ${isQueen ? '<p class="queen-speech">«Ну что, с фильмами, звуками и картинками вы справились. Каждый день я узнаю о вас что-нибудь новенькое. А вот насколько хорошо вы знаете меня? Сейчас и проверим!»</p>' : ''}
+    <p class="lead">${round().rules}</p>
+    <div class="metrics"><span><strong>${count}</strong> заданий</span><span><strong>${round().seconds} с</strong> ${game.round === 1 ? 'на ответ после записи' : 'на задание'}</span><span><strong>${count}</strong> баллов</span></div>
     ${navigation(button('← Назад', 'back'), primary('Начать раунд →', 'round-start'))}
-    </div></section>`;
+    </div>${isQueen ? `<div class="hero-art"><div class="halo"></div>${queen()}</div>` : ''}</section>`;
 }
 function picture(item, reveal = false) {
   if (!item.viewport || reveal) return `<img class="evidence" src="${item.file}" alt="${reveal ? esc(item.answer) : 'Визуальная улика'}">`;
@@ -307,18 +310,15 @@ function taskView() {
   const body = [
     () => `<div class="film-frame"><div class="film-holes"></div><p id="film-prompt">${game.hidden ? 'Описание скрыто' : esc(entry().prompt)}</p><div class="film-holes"></div></div>`,
     () => `<h1 class="question">${entry().prompt}</h1><div id="wave" class="wave" aria-hidden="true">${Array.from({ length: 19 }, (_, i) => `<i style="--i:${i};--h:${24 + 70 * Math.sin(Math.PI * (i + 1) / 20) * (.6 + .4 * Math.cos(i * 1.8) ** 2)}%"></i>`).join('')}</div>`,
-    () => `<div class="clue-body"><h1 class="question">${entry().prompt}</h1>${picture(entry())}</div>`,
-    () => secret ? `<div class="secret"><h1 class="question">Секретные роли</h1><p>Каждый участник показывает свою роль только своей команде.</p><div class="role-grid">${roleCards()}</div></div>` :
-      `<div class="safe"><span aria-hidden="true">✷</span><h1 class="question">Выберите по одному участнику от команды</h1><p>Четыре разные роли. Все показывают одновременно, каждый — своей команде.</p></div>`
+    () => `<div class="clue-body"><h1 class="question">${entry().prompt}</h1>${game.index >= picturePrompts.length ? `<p class="clue-instruction">${entry().instruction}</p>` : ''}${picture(entry())}</div>`,
+    () => `<div class="queen-quiz"><h1 class="question">${esc(entry().prompt)}</h1><ol class="option-grid">${entry().options.map((option, i) =>
+      `<li><strong>${optionLetters[i]}</strong><span>${esc(option)}</span></li>`).join('')}</ol></div>`
   ][game.round]();
-  const step = game.round === 3 ? 'ОБЩИЙ ПОКАЗ' : `ЗАДАНИЕ ${game.index + 1} / ${round().items.length}`;
+  const step = `ЗАДАНИЕ ${game.index + 1} / ${round().items.length}`;
   return `<section class="task scene"><div class="task-top"><div>${eyebrow(`РАУНД ${game.round + 1} / 4 &nbsp; · &nbsp; ${step}`)}<h2>${round().title}</h2></div>
     <div class="timer" id="timer" aria-label="Таймер"><strong id="clock"></strong><small id="timer-state" aria-live="polite"></small></div></div>
     <div class="task-body">${body}</div><div class="task-meta" id="task-status" role="status"></div>
     <div class="task-controls" id="task-controls"></div></section>`;
-}
-function roleCards() {
-  return rounds[3].items.map((item, i) => `<article class="role-card"><h2>${esc(game.teams[i])}</h2><strong>${esc(item.answer)}</strong></article>`).join('');
 }
 function refreshTask() {
   if (game.scene !== 'task') return;
@@ -331,21 +331,21 @@ function refreshTask() {
   $('timer').classList.toggle('expired', status === 'done');
   $('timer').classList.toggle('timer-urgent', Boolean(status) && seconds <= 5 && seconds > 0);
   $('timer').style.setProperty('--time', `${seconds / round().seconds * 100}%`);
-  const playback = { playing: 'Слушайте фрагмент', error: 'Запись не запустилась. Попробуйте снова или запустите отсчёт вручную.' };
+  const playback = { first: 'Первое прослушивание', gap: 'Короткая пауза перед вторым прослушиванием', second: 'Второе прослушивание', repeat: 'Дополнительное прослушивание', error: 'Запись не запустилась. Попробуйте снова.' };
   const taskStatus = game.round === 1 ? playback[clipMode] ?? '' :
     game.round === 0 && status === 'done' ? (game.index + 1 === round().items.length ? 'Раунд завершён' : 'Следующее задание откроется автоматически') : '';
   if (game.round !== 2 && $('task-status').textContent !== taskStatus) $('task-status').textContent = taskStatus;
-  $('wave')?.classList.toggle('playing', clipMode === 'playing');
+  $('wave')?.classList.toggle('playing', ['first', 'second', 'repeat'].includes(clipMode));
   const timerButton = status === 'done' ? '' : button(status === 'run' ? 'Пауза' : status === 'pause' ? 'Продолжить' : 'Запустить таймер', 'timer');
   const controls = [
     () => [timerButton, !status && button('Скрыть описание и запустить таймер', 'hide-start'), button(game.hidden ? 'Показать описание' : 'Скрыть описание', 'toggle')],
-    () => [(status || clipMode === 'error') && timerButton, clipMode === 'error' && !status && button('Запустить запись', 'retry-audio')],
+    () => status ? [timerButton, button('Прослушать ещё раз', 'task-audio', clipMode === 'repeat' ? 'disabled' : '')] :
+      [button('Запустить запись', 'task-audio', clipMode && clipMode !== 'error' ? 'disabled' : '')],
     () => [imageReady && timerButton],
-    () => secret ? [primary('Скрыть роли', 'conceal'), button('Печать карточек', 'roles')] :
-      [!status && button('Показать секретные роли', 'secret'), timerButton, ['run', 'pause'].includes(status) && button('Закончить показ досрочно', 'early', 'class="quiet"')]
+    () => [timerButton]
   ][game.round]();
-  const last = game.round === 3 || game.index === round().items.length - 1;
-  const nav = secret ? '' : navigation(button(game.index ? '← Предыдущее' : '← К правилам', 'back'), primary(last ? 'Завершить раунд →' : 'Следующее задание →', 'next', game.round === 3 && status !== 'done' ? 'disabled' : ''));
+  const last = game.index === round().items.length - 1;
+  const nav = navigation(button(game.index ? '← Предыдущее' : '← К правилам', 'back'), primary(last ? 'Завершить раунд →' : 'Следующее задание →', 'next'));
   const markup = navigation(...controls) + nav;
   if ($('task-controls').dataset.markup !== markup) {
     $('task-controls').innerHTML = markup;
@@ -374,7 +374,7 @@ function thawed() {
 }
 function reviewPages() {
   return rounds.flatMap((r, ri) => {
-    const items = ri === 3 && !game.shown ? [] : r.items;
+    const items = r.items;
     const size = ri === 2 ? 1 : 4;
     return Array.from({ length: Math.ceil(items.length / size) }, (_, page) => ({
       r, ri, offset: page * size, items: items.slice(page * size, (page + 1) * size)
@@ -387,13 +387,12 @@ function showReview() {
   return `<section class="scene review">${eyebrow(`ПРОВЕРКА &nbsp; · &nbsp; ${game.review + 1} / ${pages.length}`)}
     <h1>${page.r.title}</h1>
     ${game.review === 0 ? '<p class="lead">Обменяйтесь бланками. За каждый правильный ответ — 1 балл.</p>' : ''}
-    ${page.ri === 3 ? '<p>Каждая команда проверяет свою роль. За верный ответ — 1 балл.</p>' : ''}
     <div class="answer-grid ${page.ri === 2 ? 'visual-review' : ''}">${page.items.map((item, i) => {
       const n = page.offset + i;
       const zoom = page.ri === 2 && item.viewport;
       const zoomStyle = zoom ? reviewZoomStyle(item) : '';
       return `<article class="answer ${zoom ? 'zoom-answer' : ''}">
-        <div class="answer-text"><span class="answer-number">${page.ri === 3 ? esc(game.teams[n]) : `№ ${n + 1}`}</span><div class="${zoom ? 'answer-reveal' : ''}"><h2>${esc(item.answer)}</h2>${item.note ? `<p>${esc(item.note)}</p>` : ''}</div>
+        <div class="answer-text"><span class="answer-number">№ ${n + 1}</span><div class="${zoom ? 'answer-reveal' : ''}"><h2>${esc(item.answer)}</h2>${item.note ? `<p>${esc(item.note)}</p>` : ''}</div>
         ${page.ri === 1 ? button('▶ Прослушать', 'review-audio', `data-item="${n}"`) : ''}</div>
         ${page.ri === 2 ? zoom ? `<div class="zoom-stack" style="${zoomStyle}">${picture(item, true)}${picture(item)}</div>` : picture(item, true) : ''}
       </article>`;
@@ -406,8 +405,11 @@ function reviewZoomStyle(item) {
   return `--zoom-x:${50 - (x + w / 2) / width * 100}%;--zoom-y:${50 - (y + h / 2) / height * 100}%;--zoom-scale:${Math.min(width / w, height / h, 5)};--rotation:${item.rotation ?? 0}deg`;
 }
 function scores() {
-  return `<section class="scene results">${eyebrow('ИТОГИ ИГРЫ')}<h1>Баллы команд</h1><p class="lead">Введите итоговую сумму по бланкам. Максимум — ${maxScore()}.</p>
-    <form id="scores-form"><div class="score-grid">${game.teams.map((team, i) => `<label><span>${esc(team)}</span><input aria-label="Баллы команды ${esc(team)}" name="score${i}" type="number" step="1" min="0" max="${maxScore()}" required value="${esc(game.scores[i])}"></label>`).join('')}</div>
+  return `<section class="scene results">${eyebrow('ИТОГИ ИГРЫ')}<h1>Баллы команд</h1><p class="lead">Перенесите баллы каждого раунда из бланков. Максимум за игру — ${maxScore()}.</p>
+    <form id="scores-form"><div class="score-grid">${game.teams.map((team, i) => `<fieldset class="round-scores">
+      <legend>${esc(team)}</legend><div class="score-fields">${rounds.map((r, ri) => `<label>Раунд ${ri + 1} <small>из ${r.items.length}</small>
+        <input aria-label="${esc(team)}, раунд ${ri + 1}" data-team="${i}" data-round="${ri}" name="score-${i}-${ri}" type="number" step="1" min="0" max="${r.items.length}" required value="${esc(game.roundScores[i]?.[ri])}"></label>`).join('')}</div>
+      <output id="score-total-${i}">Итого ${total(game.roundScores[i] ?? [])} / ${maxScore()}</output></fieldset>`).join('')}</div>
     <div class="actions">${button('← К проверке', 'back')}<button class="primary" type="submit">Подвести итоги →</button></div></form></section>`;
 }
 function tieView() {
@@ -472,14 +474,12 @@ function printDocument(kind) {
   const block = $('print');
   if (kind === 'sheet') {
     block.innerHTML = `<h1>Спасти каникулы!</h1><p class="print-team">Команда _____________________________________________</p><div class="print-grid">
-      ${rounds.map((r, i) => `<section><h2>${i + 1}. ${r.title}</h2>${i === 3 ? '<p>Роль вашей команды</p>' : ''}<ol>${'<li><span></span></li>'.repeat(i === 3 ? 1 : r.items.length)}</ol><p>Баллы __________</p></section>`).join('')}</div>
-      <p class="print-total">Итого __________ из __________ баллов</p>`;
+      ${rounds.map((r, i) => `<section><h2>${i + 1}. ${r.title}</h2>${i === 3 ? '<p>Запишите букву А, Б, В или Г.</p>' : ''}<ol class="${i === 3 ? 'print-options' : ''}">${'<li><span></span></li>'.repeat(r.items.length)}</ol><p>Баллы __________ из ${r.items.length}</p></section>`).join('')}</div>
+      <p class="print-total">Итого __________ из ${maxScore()} баллов</p>`;
   } else if (kind === 'key') {
-    block.innerHTML = `<h1>Спасти каникулы! — ключ учителя</h1><p>Один верный ответ — 1 балл. В «Крокодиле» каждая команда получает балл за свою роль. Роли приведены по порядку регистрации команд.</p>
+    block.innerHTML = `<h1>Спасти каникулы! — ключ учителя</h1><p>Один верный ответ — 1 балл. Максимум за игру — ${maxScore()} баллов.</p>
       ${rounds.map((r, i) => `<section class="key-section"><h2>${i + 1}. ${r.title}</h2><ol>${r.items.map(item => `<li><strong>${esc(item.answer)}</strong>${item.note ? ` — ${esc(item.note)}` : ''}</li>`).join('')}</ol></section>`).join('')}
       <section class="key-section"><h2>Дополнительные вопросы</h2><ol>${tieQuestions.map(q => `<li>${q[0]} <strong>${q[1]}</strong></li>`).join('')}</ol></section>`;
-  } else if (kind === 'roles') {
-    block.innerHTML = `<h1>Новогодний крокодил</h1><div class="coupons print-roles">${roleCards()}</div>`;
   } else {
     block.innerHTML = `<div class="coupons">${Array.from({ length: 6 }, () => `<section><h2>АНТИДОМАШКА</h2><p>Освобождает от одного домашнего задания по информатике.</p><p>Имя: ____________________</p><p>Дата: ____________________</p><p>Подпись учителя: ____________________</p></section>`).join('')}</div>`;
   }
@@ -494,18 +494,12 @@ async function fullscreen() {
   }
 }
 function toggleTimer() {
-  if (game.scene !== 'task' || secret || game.timer?.status === 'done') return;
+  if (game.scene !== 'task' || game.timer?.status === 'done') return;
   if (game.timer?.status === 'run') pauseTimer();
-  else if (game.round === 0 || game.round === 3 || game.timer || game.round === 1 && clipMode === 'error') startTimer();
+  else if (game.round === 0 || game.round === 3 || game.timer) startTimer();
 }
 function nextTask() {
-  if (game.scene !== 'task' || secret) return;
-  if (game.round === 3) {
-    if (game.timer?.status !== 'done') return;
-    game.shown = 1;
-    finishRound();
-    return;
-  }
+  if (game.scene !== 'task') return;
   if (game.index + 1 === round().items.length) finishRound();
   else task(game.index + 1);
 }
@@ -513,7 +507,6 @@ function finishRound() {
   route('reward', { unlocked: Math.max(game.unlocked, game.round + 1), timer: null, hidden: false });
 }
 function goBack() {
-  if (secret) return;
   switch (game.scene) {
     case 'story': resume = { ...game }; route('lobby'); break;
     case 'intro':
@@ -525,7 +518,7 @@ function goBack() {
       else route('intro', { timer: null, hidden: false });
       break;
     case 'reward': task(game.index); break;
-    case 'frozen': route('reward', { round: 3, index: Math.max(0, game.shown - 1) }); break;
+    case 'frozen': route('reward', { round: 3, index: rounds[3].items.length - 1 }); break;
     case 'thawed': route('frozen'); break;
     case 'review':
       if (game.review) route('review', { review: game.review - 1 });
@@ -561,7 +554,6 @@ function handle(action, target) {
       panel('Печатные материалы', navigation(button('Командный бланк', 'sheet'), button('Ключ учителя', 'key'), button('Купоны «Антидомашка»', 'coupons'), button('Закрыть', 'close')));
       break;
     case 'sheet': case 'coupons': printDocument(action); break;
-    case 'roles': if (secret) printDocument(action); break;
     case 'key':
       confirmAction('Показать ключ учителя?', 'В окне печати будут видны все правильные ответы. Убедитесь, что класс не видит экран.', 'Открыть ключ', () => printDocument('key'));
       break;
@@ -590,20 +582,8 @@ function handle(action, target) {
       checkpoint(); refreshTask(); break;
     case 'next': nextTask(); break;
     case 'back': goBack(); break;
-    case 'retry-audio': if (clipMode === 'error' && !game.timer) playClip(entry()); break;
-    case 'secret':
-      confirmAction('Вы отключили дублирование?', 'Убедитесь, что класс не видит экран. Пригласите четырёх показывающих участников.', 'Показать участникам', () => {
-        if (game.scene !== 'task' || game.round !== 3 || game.timer) return;
-        secret = true; render(); stage.querySelector('[data-act="conceal"]').focus();
-      });
-      break;
-    case 'conceal':
-      secret = false; render(); stage.focus({ preventScroll: true }); break;
-    case 'early':
-      confirmAction('Закончить показ досрочно?', 'Все команды смогут получить по одному баллу за свою роль.', 'Завершить раунд', () => {
-        game.shown = 1;
-        finishRound();
-      });
+    case 'task-audio':
+      if (game.scene === 'task' && game.round === 1 && (!clipMode || clipMode === 'error')) playClip(entry(), !game.timer);
       break;
     case 'after-reward':
       if (game.round === 3) route('frozen');
@@ -638,7 +618,10 @@ document.addEventListener('input', event => {
   }
   if (input.form?.id === 'teams-form') draft[Number(input.name.slice(4))] = input.value;
   if (input.form?.id === 'scores-form') {
-    game.scores[Number(input.name.slice(5))] = input.value;
+    const team = Number(input.dataset.team);
+    game.roundScores[team] ??= Array(rounds.length).fill('');
+    game.roundScores[team][Number(input.dataset.round)] = input.value;
+    $('score-total-' + team).textContent = `Итого ${total(game.roundScores[team])} / ${maxScore()}`;
     checkpoint();
   }
   if (input.form?.id === 'tie-form') {
@@ -663,12 +646,14 @@ document.addEventListener('submit', event => {
     else start();
   }
   if (event.target.id === 'scores-form') {
-    const values = Array.from({ length: 4 }, (_, i) => data.get('score' + i));
-    if (values.some(value => !/^\d+$/.test(value) || Number(value) > maxScore())) {
-      panel('Проверьте баллы', `<p>Введите целые числа от 0 до ${maxScore()}.</p>` + navigation(primary('Исправить', 'close')));
+    const values = game.teams.map((_, i) => rounds.map((r, ri) => data.get(`score-${i}-${ri}`)));
+    if (values.some(team => team.some((value, ri) => !/^\d+$/.test(value) || Number(value) > rounds[ri].items.length))) {
+      panel('Проверьте баллы', '<p>Введите целые числа от нуля до максимума каждого раунда.</p>' + navigation(primary('Исправить', 'close')));
       return;
     }
-    const scores = values.map(Number);
+    const roundScores = values.map(team => team.map(Number));
+    game.roundScores = roundScores;
+    const scores = roundScores.map(total);
     const contenders = scores.flatMap((score, i) => score === Math.max(...scores) ? [i] : []);
     if (contenders.length === 1) route('podium', { scores, winners: contenders });
     else route('tie', { scores, contenders, winners: [], tie: 0 });
